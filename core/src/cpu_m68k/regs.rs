@@ -10,7 +10,7 @@ use crate::types::Long;
 use std::fmt;
 
 /// Generalization of an address/data register
-#[derive(Debug, Copy, Clone, Eq, PartialEq)]
+#[derive(Debug, Copy, Clone, Eq, PartialEq, Serialize, Deserialize)]
 pub enum Register {
     Dn(usize),
     An(usize),

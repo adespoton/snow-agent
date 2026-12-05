@@ -250,6 +250,12 @@ impl EmulatorState {
             .send(command)
             .map_err(|error| anyhow!("emulator command channel closed: {error}"))
     }
+
+    /// Returns a clone of the command sender for use from other threads
+    /// (e.g. RFB viewer input injection).
+    pub fn command_sender(&self) -> Option<EmulatorCommandSender> {
+        self.cmdsender.clone()
+    }
 }
 
 impl EmulatorState {
@@ -1039,6 +1045,19 @@ impl EmulatorState {
             FunctionInfo::HardDisk,
             FunctionConfig::HardDisk(HardDiskConfig {
                 media: Some(path.to_path_buf()),
+                virtual_volume: false,
+            }),
+        );
+    }
+
+    /// Loads a Mini vMac-style HFS volume image as a virtual (synthetic-partition) SCSI HDD.
+    pub fn scsi_attach_volume(&self, id: usize, path: &Path) {
+        self.scsi_add_device(
+            id,
+            FunctionInfo::HardDisk,
+            FunctionConfig::HardDisk(HardDiskConfig {
+                media: Some(path.to_path_buf()),
+                virtual_volume: true,
             }),
         );
     }

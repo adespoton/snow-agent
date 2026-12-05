@@ -111,7 +111,6 @@ pub enum EmulatorCommand {
     KeyEvent(KeyEvent),
     ReleaseAllInputs,
     CpuSetPC(u32),
-    #[serde(skip)]
     SetSpeed(EmulatorSpeed),
     SetOverclock(Option<u64>),
     /// Makes a data cache flush also clear the instruction cache (68040)
@@ -137,7 +136,6 @@ pub enum EmulatorCommand {
     /// Seeds the floppy noise (weak bits) RNG for deterministic behaviour.
     /// `None` reverts to non-deterministic randomness.
     SetFloppyWeakBitsSeed(Option<u64>),
-    #[serde(skip)]
     SerialBridgeEnable(SccCh, SerialBridgeConfig),
     SerialBridgeDisable(SccCh),
     SetMouseMode(MouseMode),

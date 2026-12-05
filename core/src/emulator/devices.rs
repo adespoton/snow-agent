@@ -1271,6 +1271,7 @@ mod tests {
             Some(DeviceModel::ScsiHardDisk),
             FunctionConfig::HardDisk(HardDiskConfig {
                 media: Some(dir.0.join("no such image")),
+                virtual_volume: false,
             }),
         );
         let no_folder = cdrom("3", Some(&dir.0.join("no such folder")));
@@ -1637,7 +1638,10 @@ mod tests {
         let disk = scsi(
             "0",
             Some(DeviceModel::ScsiHardDisk),
-            FunctionConfig::HardDisk(HardDiskConfig { media: Some(image) }),
+            FunctionConfig::HardDisk(HardDiskConfig {
+                media: Some(image),
+                virtual_volume: false,
+            }),
         );
         let configs = vec![disk, cdrom("3", Some(&dir.0)), cdrom("5", None)];
         for config in &configs {
@@ -1683,6 +1687,7 @@ mod tests {
             Some(DeviceModel::ScsiHardDisk),
             FunctionConfig::HardDisk(HardDiskConfig {
                 media: Some(image.clone()),
+                virtual_volume: false,
             }),
         );
         emu.add_device(&disk).unwrap();
@@ -1907,6 +1912,7 @@ mod tests {
             Some(DeviceModel::ScsiHardDisk),
             FunctionConfig::HardDisk(HardDiskConfig {
                 media: Some("no such file".into()),
+                virtual_volume: false,
             }),
         );
         assert!(emu.add_device(&disk).is_err());

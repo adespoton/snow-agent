@@ -33,6 +33,7 @@ use snow_core::emulator::save::{SaveHeader, load_state_header};
 use snow_core::mac::MacModel;
 use snow_core::mac::scc::SccCh;
 use snow_core::mac::serial_bridge::SerialBridgeConfig;
+use snow_core::renderer::FrameReceiver;
 use snow_core::tickable::Ticks;
 use snow_floppy::loaders::{FloppyImageLoader, FloppyImageSaver, ImageType};
 use snow_floppy::{Floppy, FloppyImage, FloppyType, OriginalTrackType};
@@ -226,6 +227,9 @@ pub struct SnowGui {
     hdd_dialog: SnowFileDialog,
     /// The bus and the slot of the hard disk the dialog is for
     hdd_dialog_target: (String, String),
+    /// True when the HDD picker should attach a Mini vMac-style volume image
+    /// as a virtual disk (synthetic partition map) instead of a raw device image.
+    hdd_dialog_virtual_volume: bool,
     cdrom_dialog: SnowFileDialog,
     cdrom_dialog_idx: usize,
     cdrom_files_dialog: SnowFileDialog,
@@ -463,13 +467,14 @@ impl SnowGui {
             disassembly: DisassemblyWidget::new(),
 
             hdd_dialog: SnowFileDialog::new()
-                .add_filter("HDD images", &["img", "hda"])
+                .add_filter("HDD images", &["img", "hda", "dsk", "hfv"])
                 .add_save_extension("Device image", "img")
                 .default_save_extension("Device image")
                 .opening_mode(egui_file_dialog::OpeningMode::LastVisitedDir)
                 .initial_directory(Self::default_dir())
                 .storage(settings.fd_hdd),
             hdd_dialog_target: Default::default(),
+            hdd_dialog_virtual_volume: false,
             cdrom_dialog: SnowFileDialog::new()
                 .add_filter("CD-ROM images", &["iso", "toast", "cue"])
                 .opening_mode(egui_file_dialog::OpeningMode::LastVisitedDir)
@@ -1775,6 +1780,7 @@ impl SnowGui {
                 "Load image..."
             };
             if ui.button(item).clicked() {
+                self.hdd_dialog_virtual_volume = false;
                 self.hdd_dialog_target = (bus.to_string(), slot.to_string());
                 self.hdd_dialog.pick_file(self.settings.native_file_dialogs);
             }
@@ -1814,10 +1820,11 @@ impl SnowGui {
                 let fixed = device.device.model.info().fixed;
                 ui.menu_button(
                     format!(
-                        "{} {}: {}",
+                        "{} {}: {}{}",
                         egui_material_icons::icons::ICON_HARD_DRIVE_2,
                         device.label,
-                        image
+                        image,
+                        if disk.virtual_volume { " (volume)" } else { "" },
                     ),
                     |ui| {
                         ui.set_min_width(Self::SUBMENU_WIDTH);
@@ -1863,7 +1870,7 @@ impl SnowGui {
                 FunctionStatus::HardDisk(disk) => {
                     ui.menu_button(
                         format!(
-                            "{} SCSI #{}: HDD {} ({:0.2}MB)",
+                            "{} SCSI #{}: HDD {}{} ({:0.2}MB)",
                             egui_material_icons::icons::ICON_HARD_DRIVE_2,
                             id,
                             disk.media
@@ -1871,6 +1878,7 @@ impl SnowGui {
                                 .and_then(Path::file_name)
                                 .unwrap_or_default()
                                 .to_string_lossy(),
+                            if disk.virtual_volume { " (volume)" } else { "" },
                             disk.capacity / 1024 / 1024
                         ),
                         |ui| {
@@ -2055,6 +2063,19 @@ impl SnowGui {
                         self.create_disk_dialog.open(id, &self.workspace_dir());
                     }
                     if ui.button("Load HDD disk image...").clicked() {
+                        self.hdd_dialog_virtual_volume = false;
+                        self.hdd_dialog_target = (bus_id::SCSI.to_string(), id.to_string());
+                        self.hdd_dialog.pick_file(self.settings.native_file_dialogs);
+                    }
+                    if ui
+                        .button("Load HFS volume image (virtual disk)...")
+                        .on_hover_text(
+                            "A Mini vMac-style HFS volume with no partition map. Snow adds \
+                             a synthetic partition map and SCSI driver so the disk is bootable.",
+                        )
+                        .clicked()
+                    {
+                        self.hdd_dialog_virtual_volume = true;
                         self.hdd_dialog_target = (bus_id::SCSI.to_string(), id.to_string());
                         self.hdd_dialog.pick_file(self.settings.native_file_dialogs);
                     }
@@ -3115,6 +3136,15 @@ impl SnowGui {
             self.displays[index].load_shader_defaults(model);
             self.displays[index].connect_receiver(display.receiver);
         }
+    }
+
+    /// Returns clones of the frame receivers of all displays, for use by a
+    /// headless RFB/VNC server.
+    pub fn display_receivers(&self) -> Vec<FrameReceiver> {
+        self.displays
+            .iter()
+            .filter_map(|d| d.frame_recv.clone())
+            .collect()
     }
 
     /// Draws several displays as the guest arranges them, all at one scale: the display
@@ -4581,20 +4611,27 @@ impl eframe::App for SnowGui {
         if let Some(path) = self.hdd_dialog.take_picked() {
             match self.hdd_dialog.mode() {
                 DialogMode::PickFile => {
-                    if let Some(s) = crate::util::mac::hdd_sanitycheck(&path) {
-                        self.toasts.add(
-                            Toast::default()
-                                .text(s)
-                                .options(ToastOptions::default())
-                                .kind(ToastKind::Warning),
-                        );
-                    }
                     let (bus, slot) = &self.hdd_dialog_target;
+                    let virtual_volume = self.hdd_dialog_virtual_volume;
+                    if !virtual_volume {
+                        if let Some(s) = crate::util::mac::hdd_sanitycheck(&path) {
+                            self.toasts.add(
+                                Toast::default()
+                                    .text(s)
+                                    .options(ToastOptions::default())
+                                    .kind(ToastKind::Warning),
+                            );
+                        }
+                    }
                     if self.emu.device_status(bus, slot).is_some() {
                         // A disk that takes another image
                         self.emu.load_hard_disk(bus, slot, &path);
                     } else if let Ok(id) = slot.parse() {
-                        self.emu.scsi_attach_hdd(id, &path);
+                        if virtual_volume {
+                            self.emu.scsi_attach_volume(id, &path);
+                        } else {
+                            self.emu.scsi_attach_hdd(id, &path);
+                        }
                     }
                 }
                 DialogMode::SaveFile => {

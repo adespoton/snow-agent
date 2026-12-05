@@ -419,3 +419,80 @@ pub fn char_to_keystroke(ch: char) -> Option<KeyStroke> {
     };
     Some(KeyStroke { scancode, shift })
 }
+
+/// Maps an X11/RFB keysym to a Snow universal scancode.
+///
+/// RFB key events (from wayshare/Apple Screen Sharing) carry X11-style keysyms.
+/// Snow expects 'universal' scancodes (Apple Extended Keyboard M0115).
+/// The case/shift state is handled by the core from separate modifier events, so
+/// uppercase and lowercase letters map to the same scancode.
+pub fn map_rfb_keysym(keysym: u32) -> Option<Scancode> {
+    use snow_core::keymap::Keymap;
+
+    // Special keys (X11 keysym constants)
+    let sc = match keysym {
+        0xff08 => 0x33,          // BackSpace
+        0xff09 => 0x30,          // Tab
+        0xff0d => 0x24,          // Return / Enter
+        0xff13 => 0x71,          // Pause
+        0xff14 => 0x6B,          // Scroll Lock
+        0xff15 => 0x69,          // Sys Req / Print Screen
+        0xff1b => 0x35,          // Escape
+        0xff50 => 0x73,          // Home
+        0xff51 => 0x3B,          // Left
+        0xff52 => 0x3E,          // Up
+        0xff53 => 0x3C,          // Right
+        0xff54 => 0x3D,          // Down
+        0xff55 => 0x74,          // Page Up
+        0xff56 => 0x79,          // Page Down
+        0xff57 => 0x77,          // End
+        0xff63 => 0x72,          // Insert
+        0xff7f => 0x47,          // Num Lock
+        0xff8d => 0x4C,          // KP Enter
+        0xff95 => 0x59,          // KP 7
+        0xff96 => 0x56,          // KP 4
+        0xff97 => 0x5B,          // KP 8
+        0xff98 => 0x58,          // KP 6
+        0xff99 => 0x54,          // KP 2
+        0xff9a => 0x5C,          // KP 9
+        0xff9b => 0x55,          // KP 3
+        0xff9c => 0x53,          // KP 1
+        0xff9d => 0x57,          // KP 5
+        0xff9e => 0x52,          // KP 0
+        0xff9f => 0x41,          // KP Decimal
+        0xffaa => 0x43,          // KP Multiply
+        0xffab => 0x45,          // KP Add
+        0xffac => 0x4E,          // KP Subtract
+        0xffad => 0x4E,          // KP Subtract
+        0xffaf => 0x4B,          // KP Divide
+        0xffbd => 0x51,          // KP Equal
+        0xffff => 0x75,          // Delete
+        0xffe1 => 0x38,          // Shift Left
+        0xffe2 => 0x7B,          // Shift Right
+        0xffe3 => 0x36,          // Control Left
+        0xffe4 => 0x7D,          // Control Right
+        0xffe5 => 0x39,          // Caps Lock
+        0xffe7 | 0xffeb => 0x37, // Meta/Super Left -> Command
+        0xffe8 | 0xffec => 0x37, // Meta/Super Right -> Command
+        0xffe9 => 0x3A,          // Alt Left -> Option
+        0xffea | 0xff7e => 0x7C, // Alt Right -> Option (right)
+        0xffbe..=0xffc7 => {
+            // F1..F10
+            const FS: [Scancode; 10] = [0x7A, 0x78, 0x63, 0x76, 0x60, 0x61, 0x62, 0x64, 0x65, 0x6D];
+            FS[(keysym - 0xffbe) as usize]
+        }
+        0xffc8 => 0x67, // F11
+        0xffc9 => 0x6F, // F12
+        _ => {
+            // Printable ASCII: use char_to_keystroke to get the physical scancode,
+            // ignoring shift (handled by the core from modifier events).
+            let c = char::from_u32(keysym)?;
+            let stroke = char_to_keystroke(c)?;
+            stroke.scancode
+        }
+    };
+
+    // The scancodes above are already in the Snow universal map.
+    let _ = Keymap::Universal;
+    Some(sc)
+}

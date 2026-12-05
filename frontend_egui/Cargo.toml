@@ -67,11 +67,17 @@ snow_core = { version = "1.6.0", path = "../core", features = ["mmap", "savestat
 snow_floppy = { version = "1.6.0", path = "../floppy" }
 strum = "0.26.3"
 gilrs = { version = "0.11.2", features = ["serde-serialize"] }
+tokio = { version = "1.53", features = ["rt", "time", "signal"] }
 # The joystick bindings in the settings name winit keys
 winit = { version = "0.30.13", default-features = false, features = ["serde"] }
 
+# wayshare: Apple Remote Desktop-compatible RFB/RDP server
+# https://github.com/wesleygrimes/wayshare
+wayshare = { git = "https://github.com/wesleygrimes/wayshare", default-features = false }
+
 [target.'cfg(target_os = "macos")'.dependencies]
 # https://github.com/twvd/snow/issues/106
+objc2 = "0.6"
 objc2-app-kit = "0.3.1"
 objc2-foundation = "0.3.1"
 

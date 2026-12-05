@@ -42,7 +42,7 @@ impl Display for ScalingAlgorithm {
 
 pub struct FramebufferWidget {
     frame: Option<DisplayBuffer>,
-    frame_recv: Option<FrameReceiver>,
+    pub(crate) frame_recv: Option<FrameReceiver>,
     viewport_texture: egui::TextureHandle,
     pub scale: f32,
     pub scaling_algorithm: ScalingAlgorithm,

@@ -288,6 +288,10 @@ pub struct HardDiskConfig {
     /// The image file. None: given later, by `load_image()`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub media: Option<PathBuf>,
+    /// If true, `media` is a Mini vMac-style HFS volume image and the emulator
+    /// synthesizes a partition map and driver to make it bootable.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub virtual_volume: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -296,6 +300,9 @@ pub struct HardDiskStatus {
     pub media: Option<PathBuf>,
     /// In bytes. 0: the disk has no image yet.
     pub capacity: usize,
+    /// True when the media is a Mini vMac-style volume image for which the
+    /// emulator synthesizes a partition map.
+    pub virtual_volume: bool,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]

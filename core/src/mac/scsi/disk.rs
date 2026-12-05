@@ -16,7 +16,7 @@ use crate::mac::scsi::CC_KEY_NOT_READY;
 use crate::mac::scsi::STATUS_CHECK_CONDITION;
 use crate::mac::scsi::STATUS_GOOD;
 use crate::mac::scsi::ScsiCmdResult;
-use crate::mac::scsi::disk_image::{DiskImage, FileDiskImage};
+use crate::mac::scsi::disk_image::{DiskImage, FileDiskImage, VolumeDiskImage};
 use crate::mac::scsi::target::{ScsiTarget, ScsiTargetCommon};
 
 pub const DISK_BLOCKSIZE: usize = 512;
@@ -24,6 +24,10 @@ pub const DISK_BLOCKSIZE: usize = 512;
 #[derive(Serialize, Deserialize)]
 pub(super) struct ScsiTargetDisk {
     common: ScsiTargetCommon,
+
+    /// True when the media is a Mini vMac-style volume image whose partition
+    /// map is synthesized by the backend.
+    virtual_volume: bool,
 
     /// The disk's storage. A disk with none answers Not Ready.
     #[serde(skip)]
@@ -36,20 +40,26 @@ impl ScsiTargetDisk {
     /// This locks the file on disk and memory maps the file for use by
     /// the emulator for fast access and automatic writes back to disk,
     /// at the discretion of the operating system.
-    fn new(media: Option<&Path>) -> Result<Self> {
+    fn new(media: Option<&Path>, virtual_volume: bool) -> Result<Self> {
         let mut disk = Self {
             common: Default::default(),
+            virtual_volume,
             backend: None,
         };
         if let Some(filename) = media {
             if !filename.exists() {
                 bail!("File {} does not exist", filename.to_string_lossy());
             }
-            disk.backend = Some(Box::new(FileDiskImage::open_block_sized(
-                filename,
-                true,
-                DISK_BLOCKSIZE,
-            )?));
+            let backend: Box<dyn DiskImage> = if virtual_volume {
+                Box::new(VolumeDiskImage::open(filename)?)
+            } else {
+                Box::new(FileDiskImage::open_block_sized(
+                    filename,
+                    true,
+                    DISK_BLOCKSIZE,
+                )?)
+            };
+            disk.backend = Some(backend);
         }
         Ok(disk)
     }
@@ -86,6 +96,7 @@ fn create(config: &DeviceConfig) -> Result<MadeDevice> {
     };
     Ok(MadeDevice::Scsi(Box::new(ScsiTargetDisk::new(
         disk.media.as_deref(),
+        disk.virtual_volume,
     )?)))
 }
 
@@ -97,6 +108,7 @@ impl DeviceOps for ScsiTargetDisk {
     fn config(&self) -> FunctionConfig {
         FunctionConfig::HardDisk(HardDiskConfig {
             media: self.status().media,
+            virtual_volume: self.virtual_volume,
         })
     }
 
@@ -118,6 +130,7 @@ impl HardDiskFunction for ScsiTargetDisk {
                 .and_then(|backend| backend.image_path())
                 .map(Path::to_path_buf),
             capacity: self.capacity().unwrap_or(0),
+            virtual_volume: self.virtual_volume,
         }
     }
 
@@ -405,13 +418,14 @@ mod tests {
 
     #[test]
     fn branch_changes_the_image_file() {
-        let mut disk = ScsiTargetDisk::new(None).unwrap();
+        let mut disk = ScsiTargetDisk::new(None, false).unwrap();
         function(&mut disk).load_image(image()).unwrap();
         assert_eq!(
             function(&mut disk).status(),
             HardDiskStatus {
                 media: None,
                 capacity: 4 * DISK_BLOCKSIZE,
+                virtual_volume: false,
             }
         );
 
@@ -421,13 +435,16 @@ mod tests {
         assert_eq!(function(&mut disk).status().media, branch);
         assert_eq!(
             disk.config(),
-            FunctionConfig::HardDisk(HardDiskConfig { media: branch })
+            FunctionConfig::HardDisk(HardDiskConfig {
+                media: branch,
+                virtual_volume: false
+            })
         );
     }
 
     #[test]
     fn disk_without_storage_is_not_ready() {
-        let mut disk = ScsiTargetDisk::new(None).unwrap();
+        let mut disk = ScsiTargetDisk::new(None, false).unwrap();
         assert_eq!(function(&mut disk).status().capacity, 0);
         assert!(function(&mut disk).branch(Path::new("b.img")).is_err());
 

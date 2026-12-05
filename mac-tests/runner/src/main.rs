@@ -94,7 +94,9 @@ fn main() -> Result<()> {
         Some(name) => name
             .parse::<MacModel>()
             .map_err(|_| anyhow!("unknown model {name}"))?,
-        None => MacModel::detect_from_rom(&rom).ok_or_else(|| anyhow!("unknown ROM {}", args[1]))?,
+        None => {
+            MacModel::detect_from_rom(&rom).ok_or_else(|| anyhow!("unknown ROM {}", args[1]))?
+        }
     };
     let ram = match env("RUNNER_RAM") {
         Some(mb) => Some(mb.parse::<usize>().context("RUNNER_RAM")? * 1024 * 1024),
@@ -146,6 +148,7 @@ fn main() -> Result<()> {
             rom: None,
             function: FunctionConfig::HardDisk(HardDiskConfig {
                 media: Some(PathBuf::from(path)),
+                virtual_volume: false,
             }),
         }))?;
     }
